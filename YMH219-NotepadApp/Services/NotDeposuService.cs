@@ -16,13 +16,9 @@ namespace YMH219_NotepadApp.Services
 
         public List<Not> Notlar { get; private set; } = new();
 
-        public string DosyaYolu => _dosyaYolu;
-
         public NotDeposuService(string dosyaAdi = "notlar.json")
         {
-            // Uygulamanın çalıştığı dizinde kalıcı JSON dosyası yolu belirlenir
             _dosyaYolu = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, dosyaAdi);
-
             _jsonOptions = new JsonSerializerOptions
             {
                 WriteIndented = true,
@@ -30,9 +26,6 @@ namespace YMH219_NotepadApp.Services
             };
         }
 
-        /// <summary>
-        /// JSON dosyasından notları yükler. Dosya yoksa boş liste ile başlatır; bozuksa yedek alıp kullanıcıyı bilgilendirir.
-        /// </summary>
         public (bool Basarili, string Mesaj) Yukle()
         {
             try
@@ -50,36 +43,30 @@ namespace YMH219_NotepadApp.Services
                     return (true, "Kayıt dosyası boş; yeni liste oluşturuldu.");
                 }
 
-                var yuklenenNotlar = JsonSerializer.Deserialize<List<Not>>(jsonIcerik, _jsonOptions);
-                Notlar = yuklenenNotlar ?? new List<Not>();
+                Notlar = JsonSerializer.Deserialize<List<Not>>(jsonIcerik, _jsonOptions) ?? new List<Not>();
                 return (true, $"{Notlar.Count} adet not JSON dosyasından yüklendi.");
             }
             catch (JsonException ex)
             {
-                // Bozuk JSON dosyasını yedekle ve uygulamanın çökmesini engelle
                 string yedekYolu = _dosyaYolu + $".bozuk_{DateTime.Now:yyyyMMdd_HHmmss}.bak";
                 try { File.Copy(_dosyaYolu, yedekYolu, true); } catch { }
-
                 Notlar = new List<Not>();
-                return (false, $"Kayıt dosyası bozuk olduğu için okunamadı ({ex.Message}). Bozuk dosya yedeklendi ve temiz liste açıldı.");
+                return (false, $"Kayıt dosyası bozuk olduğu için yedeklendi ({ex.Message}).");
             }
             catch (Exception ex)
             {
                 Notlar = new List<Not>();
-                return (false, $"Notlar yüklenirken beklenmeyen dosya hatası oluştu: {ex.Message}");
+                return (false, $"Notlar yüklenirken dosya hatası oluştu: {ex.Message}");
             }
         }
 
-        /// <summary>
-        /// Tüm not koleksiyonunu JSON formatında diske serileştirir.
-        /// </summary>
         public (bool Basarili, string Mesaj) Kaydet()
         {
             try
             {
                 string jsonIcerik = JsonSerializer.Serialize(Notlar, _jsonOptions);
                 File.WriteAllText(_dosyaYolu, jsonIcerik, Encoding.UTF8);
-                return (true, $"Değişiklikler kaydedildi ({DateTime.Now:HH:mm:ss}).");
+                return (true, $"Değişiklikler JSON dosyasına kaydedildi ({DateTime.Now:HH:mm:ss}).");
             }
             catch (Exception ex)
             {
@@ -87,7 +74,8 @@ namespace YMH219_NotepadApp.Services
             }
         }
 
-        public Not Ekle(string baslik, string icerik, string rtfIcerik, string kategori)
+        public Not Ekle(string baslik, string icerik, string rtfIcerik, string kategori,
+            List<GorevMaddesi>? gorevler = null, string kutuSekli = "Daire", int sekilRengiArgb = 0)
         {
             if (string.IsNullOrWhiteSpace(baslik))
                 throw new ArgumentException("Not başlığı boş bırakılamaz.");
@@ -98,6 +86,9 @@ namespace YMH219_NotepadApp.Services
                 Icerik = icerik,
                 ZenginMetinRtf = rtfIcerik,
                 Kategori = string.IsNullOrWhiteSpace(kategori) ? "Genel" : kategori.Trim(),
+                Gorevler = gorevler ?? new List<GorevMaddesi>(),
+                GorevKutuSekli = kutuSekli,
+                GorevSekilRengiArgb = sekilRengiArgb == 0 ? System.Drawing.Color.FromArgb(37, 99, 235).ToArgb() : sekilRengiArgb,
                 OlusturmaTarihi = DateTime.Now,
                 DuzenlemeTarihi = DateTime.Now
             };
@@ -106,7 +97,8 @@ namespace YMH219_NotepadApp.Services
             return yeniNot;
         }
 
-        public void Guncelle(Guid id, string baslik, string icerik, string rtfIcerik, string kategori)
+        public void Guncelle(Guid id, string baslik, string icerik, string rtfIcerik, string kategori,
+            List<GorevMaddesi>? gorevler = null, string kutuSekli = "Daire", int sekilRengiArgb = 0)
         {
             if (string.IsNullOrWhiteSpace(baslik))
                 throw new ArgumentException("Not başlığı boş bırakılamaz.");
@@ -118,6 +110,9 @@ namespace YMH219_NotepadApp.Services
             mevcut.Icerik = icerik;
             mevcut.ZenginMetinRtf = rtfIcerik;
             mevcut.Kategori = string.IsNullOrWhiteSpace(kategori) ? "Genel" : kategori.Trim();
+            mevcut.Gorevler = gorevler ?? new List<GorevMaddesi>();
+            mevcut.GorevKutuSekli = kutuSekli;
+            if (sekilRengiArgb != 0) mevcut.GorevSekilRengiArgb = sekilRengiArgb;
             mevcut.DuzenlemeTarihi = DateTime.Now;
         }
 
@@ -142,15 +137,13 @@ namespace YMH219_NotepadApp.Services
                 string aranan = aramaMetni.Trim();
                 sorgu = sorgu.Where(n =>
                     n.Baslik.Contains(aranan, StringComparison.OrdinalIgnoreCase) ||
-                    n.Icerik.Contains(aranan, StringComparison.OrdinalIgnoreCase));
+                    n.Icerik.Contains(aranan, StringComparison.OrdinalIgnoreCase) ||
+                    n.Gorevler.Any(g => g.Metin.Contains(aranan, StringComparison.OrdinalIgnoreCase)));
             }
 
             return sorgu.OrderByDescending(n => n.DuzenlemeTarihi).ToList();
         }
 
-        /// <summary>
-        /// Seçili notu StreamWriter kullanarak düzenli düz metin (.txt) dosyası olarak dışa aktarır.
-        /// </summary>
         public void DisaAktarTxt(Not not, string hedefDosyaYolu)
         {
             using StreamWriter writer = new StreamWriter(hedefDosyaYolu, false, Encoding.UTF8);
@@ -159,7 +152,18 @@ namespace YMH219_NotepadApp.Services
             writer.WriteLine($"Oluşturma Tarihi : {not.OlusturmaTarihi:dd.MM.yyyy HH:mm:ss}");
             writer.WriteLine($"Düzenleme Tarihi : {not.DuzenlemeTarihi:dd.MM.yyyy HH:mm:ss}");
             writer.WriteLine(new string('-', 50));
-            writer.WriteLine(not.Icerik);
+
+            if (not.Kategori == "Yapılacaklar" && not.Gorevler.Count > 0)
+            {
+                foreach (var g in not.Gorevler)
+                {
+                    writer.WriteLine($"{(g.Tamamlandi ? "[✔]" : "[ ]")} {g.Metin}");
+                }
+            }
+            else
+            {
+                writer.WriteLine(not.Icerik);
+            }
         }
     }
 }

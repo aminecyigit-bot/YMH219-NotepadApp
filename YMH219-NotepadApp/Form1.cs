@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Linq;
 using System.Windows.Forms;
 using YMH219_NotepadApp.Models;
 using YMH219_NotepadApp.Services;
@@ -10,7 +12,22 @@ namespace YMH219_NotepadApp
     public partial class Form1 : Form
     {
         private readonly NotDeposuService _depo = new();
+        private readonly ToolTip _toolTip = new();
+
         private Guid? _seciliNotId = null;
+        private bool _duzenlemeAcik = true;
+        private List<GorevMaddesi> _aktifGorevler = new();
+        private Color _gorevSekilRengi = Color.FromArgb(30, 41, 59);
+
+        // Ana Paneller
+        private Panel pnlSol = null!;
+        private Panel pnlSag = null!;
+        private Panel pnlDurum = null!;
+        private FlowLayoutPanel flpAltButonlar = null!;
+        private FlowLayoutPanel flpFormatBar = null!;
+        private Label lblSolBaslik = null!;
+        private Label lblSagBaslik = null!;
+        private Label lblKategoriBanner = null!;
 
         // Sol Panel Kontrolleri
         private TextBox txtArama = null!;
@@ -18,67 +35,93 @@ namespace YMH219_NotepadApp
         private ListBox lstNotlar = null!;
         private Label lblNotSayisi = null!;
 
-        // Sağ Panel Kontrolleri
+        // Sağ Panel Üst Kontrolleri
+        private ComboBox cmbTema = null!;
+        private Button btnArkaPlanRenk = null!;
         private TextBox txtBaslik = null!;
         private ComboBox cmbKategoriSecim = null!;
-        private RichTextBox rtbIcerik = null!;
         private Label lblTarihBilgisi = null!;
         private CheckBox chkOtomatikKayit = null!;
 
-        // Biçimlendirme Butonları
+        // Zengin Metin Editörü ve Biçimlendirme
+        private RichTextBox rtbIcerik = null!;
         private Button btnKalin = null!;
         private Button btnItalik = null!;
         private Button btnAltiCizili = null!;
+        private ComboBox cmbFontBoyutu = null!;
+        private Button btnYaziRengi = null!;
 
-        // İşlem Butonları
+        // Yapılacaklar (to-do) Özel Sayfası
+        private Panel pnlYapilacaklar = null!;
+        private Label lblTodoKaligrafi = null!;
+        private ComboBox cmbKutuSekli = null!;
+        private Button btnSekilRengi = null!;
+        private TextBox txtYeniGorev = null!;
+        private Button btnGorevEkle = null!;
+        private Button btnGorevSil = null!;
+        private ListBox lstGorevler = null!;
+
+        // Alt İşlem Butonları
         private Button btnYeniNot = null!;
-        private Button btnKaydetGuncelle = null!;
+        private Button btnKaydet = null!;
+        private Button btnDuzenle = null!;
         private Button btnSil = null!;
         private Button btnDisaAktarTxt = null!;
-        private Button btnManuelJsonKaydet = null!;
-
-        // Alt Durum Çubuğu
         private Label lblDurum = null!;
 
         private readonly string[] _kategoriler = { "Genel", "Ders Notları", "Proje", "Yapılacaklar", "Kişisel" };
+
+        // Tema Renkleri
+        private Color _thmFormBg;
+        private Color _thmSolBg;
+        private Color _thmSagBg;
+        private Color _thmCardBg;
+        private Color _thmCardSelected;
+        private Color _thmTextPrimary;
+        private Color _thmTextSecondary;
+        private Color _thmAccent;
+        private Color _thmBorder;
+        private bool _isDarkTheme;
 
         public Form1()
         {
             InitializeComponent();
             SetupCustomUI();
             BindEvents();
+            TemayiUygula("Ferah Açık");
             BaslangicVerileriniYukle();
         }
 
         private void SetupCustomUI()
         {
-            this.Text = "YMH219 - Akıllı Not Defteri (JSON Serileştirme & Dosya Yönetimi)";
-            this.Size = new Size(1060, 700);
-            this.MinimumSize = new Size(960, 640);
+            this.Text = "YMH219 — Kişisel Not ve Görev Stüdyosu";
+            this.Size = new Size(1160, 760);
+            this.MinimumSize = new Size(980, 660);
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(244, 246, 250);
             this.Font = new Font("Segoe UI", 9.5F);
 
-            // Alt Durum Çubuğu
-            Panel statusPanel = new Panel
+            _toolTip.AutoPopDelay = 5000;
+            _toolTip.InitialDelay = 300;
+            _toolTip.ReshowDelay = 200;
+
+            // Alt Durum Çubuğu (En altta sabit)
+            pnlDurum = new Panel
             {
                 Dock = DockStyle.Bottom,
                 Height = 36,
-                BackColor = Color.FromArgb(232, 237, 245),
-                Padding = new Padding(14, 8, 14, 8)
+                Padding = new Padding(16, 8, 16, 8)
             };
 
             lblDurum = new Label
             {
                 Text = "● Hazır",
-                AutoSize = true,
-                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 64, 175),
-                Location = new Point(14, 8)
+                Dock = DockStyle.Fill,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold)
             };
-            statusPanel.Controls.Add(lblDurum);
+            pnlDurum.Controls.Add(lblDurum);
 
-            // Ana 2 Sütunlu Yerleşim (%38 Sol Liste, %62 Sağ Editör)
+            // Ana 2 Sütunlu Tablo (%35 Sol Liste, %65 Sağ Editör)
             TableLayoutPanel mainGrid = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -86,205 +129,724 @@ namespace YMH219_NotepadApp
                 RowCount = 1,
                 Padding = new Padding(12)
             };
-            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38F));
-            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62F));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35F));
+            mainGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65F));
+            mainGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
-            // --- SOL PANEL: ARAMA, FİLTRE VE NOT LİSTESİ ---
-            GroupBox grpSol = new GroupBox
+            // ==================== SOL PANEL (KAYITLI NOTLAR) ====================
+            pnlSol = new Panel
             {
-                Text = "  Kayıtlı Notlar  ",
                 Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 41, 59),
-                BackColor = Color.White,
-                Padding = new Padding(12)
+                Margin = new Padding(0, 0, 6, 0),
+                Padding = new Padding(14)
             };
 
-            Font regularFont = new Font("Segoe UI", 9.5F, FontStyle.Regular);
+            // Sol Liste (Ortayı tamamen doldurur)
+            lstNotlar = new ListBox
+            {
+                Dock = DockStyle.Fill,
+                BorderStyle = BorderStyle.None,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = 66
+            };
+            lstNotlar.DrawItem += LstNotlar_DrawItem;
 
-            Label lblAra = new Label { Text = "Ara:", AutoSize = true, Location = new Point(14, 32), Font = regularFont };
+            // Sol Üst Kontroller (Üste sabitlenir, asla taşmaz)
+            Panel pnlSolUst = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 112
+            };
+
+            lblSolBaslik = new Label
+            {
+                Text = "📚 Kayıtlı Notlar",
+                Location = new Point(0, 2),
+                AutoSize = true,
+                Font = new Font("Segoe UI", 13F, FontStyle.Bold)
+            };
+
+            lblNotSayisi = new Label
+            {
+                Text = "0 Not",
+                Dock = DockStyle.Right,
+                Width = 80,
+                TextAlign = ContentAlignment.TopRight,
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold)
+            };
+
+            Panel pnlSolBaslikSatir = new Panel { Dock = DockStyle.Top, Height = 32 };
+            pnlSolBaslikSatir.Controls.Add(lblSolBaslik);
+            pnlSolBaslikSatir.Controls.Add(lblNotSayisi);
+
             txtArama = new TextBox
             {
-                Location = new Point(55, 29),
-                Width = 305,
-                Font = regularFont,
-                PlaceholderText = "Başlık veya içerikte ara..."
+                Dock = DockStyle.Top,
+                Height = 28,
+                Font = new Font("Segoe UI", 10F),
+                PlaceholderText = "🔍 Başlık, içerik veya görev ara..."
             };
 
-            Label lblFiltre = new Label { Text = "Kategori:", AutoSize = true, Location = new Point(14, 66), Font = regularFont };
+            Panel pnlFiltreSatir = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(0, 8, 0, 0) };
+            Label lblFiltre = new Label
+            {
+                Text = "Kategori Filtresi:",
+                Dock = DockStyle.Left,
+                Width = 115,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 9.5F)
+            };
+
             cmbKategoriFiltre = new ComboBox
             {
+                Dock = DockStyle.Fill,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(82, 63),
-                Width = 175,
-                Font = regularFont
+                Font = new Font("Segoe UI", 9.5F)
             };
             cmbKategoriFiltre.Items.Add("Tümü");
             cmbKategoriFiltre.Items.AddRange(_kategoriler);
             cmbKategoriFiltre.SelectedIndex = 0;
 
-            lblNotSayisi = new Label
+            pnlFiltreSatir.Controls.Add(cmbKategoriFiltre);
+            pnlFiltreSatir.Controls.Add(lblFiltre);
+
+            pnlSolUst.Controls.Add(pnlFiltreSatir);
+            pnlSolUst.Controls.Add(txtArama);
+            pnlSolUst.Controls.Add(pnlSolBaslikSatir);
+
+            pnlSol.Controls.Add(lstNotlar);
+            pnlSol.Controls.Add(pnlSolUst);
+
+            // ==================== SAĞ PANEL (NOT DÜZENLEYİCİ) ====================
+            pnlSag = new Panel
             {
-                Text = "0 Not",
-                AutoSize = true,
-                Location = new Point(275, 66),
-                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(71, 85, 105)
+                Dock = DockStyle.Fill,
+                Margin = new Padding(6, 0, 0, 0),
+                Padding = new Padding(16)
             };
 
-            lstNotlar = new ListBox
+            // 1) ALT İŞLEM BUTONLARI ŞERİDİ (En alta sabitlenir — HER ZAMAN GÖRÜNÜR)
+            flpAltButonlar = new FlowLayoutPanel
             {
-                Location = new Point(14, 102),
-                Size = new Size(346, 480),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                BorderStyle = BorderStyle.FixedSingle,
-                DrawMode = DrawMode.OwnerDrawFixed,
-                ItemHeight = 62,
-                BackColor = Color.White
+                Dock = DockStyle.Bottom,
+                Height = 52,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(0, 8, 0, 0)
             };
-            lstNotlar.DrawItem += LstNotlar_DrawItem;
 
-            grpSol.Controls.AddRange(new Control[]
+            btnYeniNot = CreateFerahButton("✨ Yeni Not", 112,
+                Color.FromArgb(226, 232, 240), Color.FromArgb(30, 41, 59),
+                "Yeni Not Oluştur: Mevcut ekranı temizler ve yeni bir sayfa açar");
+
+            btnKaydet = CreateFerahButton("💾 Notu Kaydet", 136,
+                Color.FromArgb(16, 148, 92), Color.White,
+                "Notu Kaydet: Yazdığınız notu ve değişiklikleri kalıcı olarak kaydeder");
+
+            btnDuzenle = CreateFerahButton("✏️ Düzenle", 116,
+                Color.FromArgb(109, 40, 217), Color.White,
+                "Düzenleme Modunu Aç/Kapat: Kayıtlı not üzerinde değişiklik yapmanızı sağlar");
+
+            btnSil = CreateFerahButton("🗑️ Sil", 94,
+                Color.FromArgb(220, 38, 38), Color.White,
+                "Notu Sil: Seçili notu kalıcı olarak siler");
+
+            btnDisaAktarTxt = CreateFerahButton("📄 .txt Aktar", 122,
+                Color.FromArgb(37, 99, 235), Color.White,
+                "Düz Metin (.txt) Olarak Dışa Aktar: Notu bilgisayarınıza .txt olarak kaydeder");
+
+            flpAltButonlar.Controls.AddRange(new Control[]
             {
-                lblAra, txtArama, lblFiltre, cmbKategoriFiltre, lblNotSayisi, lstNotlar
+                btnYeniNot, btnKaydet, btnDuzenle, btnSil, btnDisaAktarTxt
             });
 
-            // --- SAĞ PANEL: NOT EDİTÖRÜ VE İŞLEMLER ---
-            GroupBox grpSag = new GroupBox
+            // 2) SAĞ ÜST ALAN (Başlık, Tema, Arka Plan Rengi, Kategori Seçimi, Biçimlendirme)
+            Panel pnlSagUst = new Panel
             {
-                Text = "  Not Düzenleyici  ",
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(30, 41, 59),
-                BackColor = Color.White,
-                Padding = new Padding(12)
+                Dock = DockStyle.Top,
+                Height = 160
             };
 
-            Label lblBaslik = new Label { Text = "Başlık:", AutoSize = true, Location = new Point(16, 32), Font = regularFont };
-            txtBaslik = new TextBox
+            // Satır A: Büyük "Not Düzenleyici" başlığı + Tema Seçici + Özel Arka Plan Rengi
+            Panel satira = new Panel { Dock = DockStyle.Top, Height = 38 };
+            lblSagBaslik = new Label
             {
-                Location = new Point(76, 29),
+                Text = "✍️ Not Düzenleyici",
+                Dock = DockStyle.Left,
+                Width = 220,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 13F, FontStyle.Bold)
+            };
+
+            FlowLayoutPanel flpTema = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
                 Width = 340,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
-                PlaceholderText = "Not başlığını girin..."
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                Padding = new Padding(0, 3, 0, 0)
             };
 
-            Label lblKat = new Label { Text = "Kategori:", AutoSize = true, Location = new Point(428, 32), Font = regularFont };
-            cmbKategoriSecim = new ComboBox
+            btnArkaPlanRenk = new Button
+            {
+                Text = "🖌️ Arka Plan",
+                Size = new Size(102, 28),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            _toolTip.SetToolTip(btnArkaPlanRenk, "Sayfa Arka Plan Rengini Özel Olarak Seç");
+
+            cmbTema = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Location = new Point(496, 29),
-                Width = 115,
-                Font = regularFont
+                Width = 140,
+                Font = new Font("Segoe UI", 9.5F)
+            };
+            cmbTema.Items.AddRange(new object[] { "Ferah Açık", "Pastel Lavanta", "Adaçayı Yeşili", "Gece Modu" });
+            cmbTema.SelectedIndex = 0;
+            _toolTip.SetToolTip(cmbTema, "Hazır Uygulama Teması Seçin");
+
+            Label lblTema = new Label
+            {
+                Text = "🎨 Tema:",
+                AutoSize = true,
+                Padding = new Padding(0, 5, 4, 0),
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold)
+            };
+
+            flpTema.Controls.Add(btnArkaPlanRenk);
+            flpTema.Controls.Add(cmbTema);
+            flpTema.Controls.Add(lblTema);
+
+            satira.Controls.Add(flpTema);
+            satira.Controls.Add(lblSagBaslik);
+
+            // Satır B: Not Başlığı + Kategori Seçimi (Yeni not oluştururken her zaman görünür)
+            Panel satirB = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(0, 6, 0, 4) };
+
+            Label lblBaslik = new Label
+            {
+                Text = "Başlık:",
+                Dock = DockStyle.Left,
+                Width = 58,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold)
+            };
+
+            Panel pnlKatSec = new Panel { Dock = DockStyle.Right, Width = 220, Padding = new Padding(10, 0, 0, 0) };
+            Label lblKat = new Label
+            {
+                Text = "Kategori:",
+                Dock = DockStyle.Left,
+                Width = 72,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold)
+            };
+            cmbKategoriSecim = new ComboBox
+            {
+                Dock = DockStyle.Fill,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold)
             };
             cmbKategoriSecim.Items.AddRange(_kategoriler);
             cmbKategoriSecim.SelectedIndex = 0;
+            _toolTip.SetToolTip(cmbKategoriSecim, "Not Kategorisi Seçin (Yapılacaklar seçilirse özel görev sayfası açılır)");
+            pnlKatSec.Controls.Add(cmbKategoriSecim);
+            pnlKatSec.Controls.Add(lblKat);
 
-            // Zengin Metin Biçimlendirme Araç Çubuğu
-            Panel formatBar = new Panel
+            txtBaslik = new TextBox
             {
-                Location = new Point(16, 66),
-                Size = new Size(595, 36),
-                BackColor = Color.FromArgb(241, 245, 249)
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
+                PlaceholderText = "Not başlığını buraya yazın..."
             };
 
-            btnKalin = CreateToolbarButton("B", new Point(8, 4), FontStyle.Bold);
-            btnItalik = CreateToolbarButton("I", new Point(46, 4), FontStyle.Italic);
-            btnAltiCizili = CreateToolbarButton("U", new Point(84, 4), FontStyle.Underline);
+            satirB.Controls.Add(txtBaslik);
+            satirB.Controls.Add(pnlKatSec);
+            satirB.Controls.Add(lblBaslik);
+
+            // Satır C: Kategori Bilgi Şeridi
+            lblKategoriBanner = new Label
+            {
+                Dock = DockStyle.Top,
+                Height = 28,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Padding = new Padding(10, 0, 0, 0),
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold)
+            };
+
+            // Satır D: Zengin Metin Biçimlendirme Çubuğu
+            flpFormatBar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 44,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(4, 6, 4, 4)
+            };
+
+            btnKalin = CreateStyleButton("B", FontStyle.Bold, "Kalın Yazı (Aktifken vurgulu görünür)");
+            btnItalik = CreateStyleButton("I", FontStyle.Italic, "İtalik Yazı (Aktifken vurgulu görünür)");
+            btnAltiCizili = CreateStyleButton("U", FontStyle.Underline, "Altı Çizili Yazı (Aktifken vurgulu görünür)");
+
+            cmbFontBoyutu = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = 58,
+                Margin = new Padding(6, 2, 4, 0),
+                Font = new Font("Segoe UI", 9.5F)
+            };
+            cmbFontBoyutu.Items.AddRange(new object[] { "9", "10", "11", "12", "14", "16", "18", "22", "26" });
+            cmbFontBoyutu.SelectedItem = "11";
+            _toolTip.SetToolTip(cmbFontBoyutu, "Yazı Boyutu");
+
+            btnYaziRengi = new Button
+            {
+                Text = "🎨 Yazı Rengi",
+                Size = new Size(102, 29),
+                Margin = new Padding(4, 1, 8, 0),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            _toolTip.SetToolTip(btnYaziRengi, "Seçili Metnin Rengini Değiştir");
 
             chkOtomatikKayit = new CheckBox
             {
-                Text = "Otomatik JSON Kayıt",
+                Text = "Otomatik Kayıt",
                 Checked = true,
                 AutoSize = true,
-                Location = new Point(140, 8),
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                ForeColor = Color.FromArgb(51, 65, 85)
+                Margin = new Padding(4, 5, 10, 0),
+                Font = new Font("Segoe UI", 9F)
             };
 
             lblTarihBilgisi = new Label
             {
-                Text = "Yeni Not",
-                AutoSize = false,
-                Size = new Size(275, 24),
-                Location = new Point(312, 7),
-                TextAlign = ContentAlignment.MiddleRight,
-                Font = new Font("Segoe UI", 8.5F, FontStyle.Italic),
-                ForeColor = Color.FromArgb(100, 116, 139)
+                Text = "Yeni Kayıt",
+                AutoSize = true,
+                Margin = new Padding(6, 6, 0, 0),
+                Font = new Font("Segoe UI", 8.5F, FontStyle.Italic)
             };
 
-            formatBar.Controls.AddRange(new Control[]
+            flpFormatBar.Controls.AddRange(new Control[]
             {
-                btnKalin, btnItalik, btnAltiCizili, chkOtomatikKayit, lblTarihBilgisi
+                btnKalin, btnItalik, btnAltiCizili, cmbFontBoyutu, btnYaziRengi, chkOtomatikKayit, lblTarihBilgisi
             });
 
+            pnlSagUst.Controls.Add(flpFormatBar);
+            pnlSagUst.Controls.Add(lblKategoriBanner);
+            pnlSagUst.Controls.Add(satirB);
+            pnlSagUst.Controls.Add(satira);
+
+            // 3) ORTA İÇERİK ALANI: STANDART EDİTÖR VEYA ÖZEL "to-do" SAYFASI
             rtbIcerik = new RichTextBox
             {
-                Location = new Point(16, 110),
-                Size = new Size(595, 422),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
-                Font = new Font("Segoe UI", 10.5F, FontStyle.Regular),
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 11F, FontStyle.Regular),
                 BorderStyle = BorderStyle.FixedSingle
             };
 
-            // Alt İşlem Butonları
-            btnYeniNot = CreateActionButton("+ Yeni Not", new Point(16, 544), new Size(105, 38), Color.FromArgb(100, 116, 139), Color.White);
-            btnKaydetGuncelle = CreateActionButton("✔ Notu Ekle", new Point(128, 544), new Size(135, 38), Color.FromArgb(34, 150, 80), Color.White);
-            btnSil = CreateActionButton("🗑 Sil", new Point(270, 544), new Size(88, 38), Color.FromArgb(215, 58, 73), Color.White);
-            btnDisaAktarTxt = CreateActionButton("📄 .txt Dışa Aktar", new Point(365, 544), new Size(125, 38), Color.FromArgb(25, 113, 225), Color.White);
-            btnManuelJsonKaydet = CreateActionButton("💾 JSON Kaydet", new Point(497, 544), new Size(114, 38), Color.FromArgb(235, 175, 25), Color.Black);
-
-            btnYeniNot.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnKaydetGuncelle.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnSil.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnDisaAktarTxt.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-            btnManuelJsonKaydet.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-
-            grpSag.Controls.AddRange(new Control[]
+            // ÖZEL "to-do" SAYFASI (Gönderdiğin görseldeki el yazısı başlık + çizgili satırlar + özelleştirilebilir şekiller)
+            pnlYapilacaklar = new Panel
             {
-                lblBaslik, txtBaslik, lblKat, cmbKategoriSecim,
-                formatBar, rtbIcerik,
-                btnYeniNot, btnKaydetGuncelle, btnSil, btnDisaAktarTxt, btnManuelJsonKaydet
-            });
-
-            mainGrid.Controls.Add(grpSol, 0, 0);
-            mainGrid.Controls.Add(grpSag, 1, 0);
-
-            this.Controls.Add(mainGrid);
-            this.Controls.Add(statusPanel);
-        }
-
-        private static Button CreateToolbarButton(string text, Point location, FontStyle style)
-        {
-            return new Button
-            {
-                Text = text,
-                Location = location,
-                Size = new Size(32, 28),
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.White,
-                Font = new Font("Segoe UI", 9.5F, style),
-                Cursor = Cursors.Hand,
-                FlatAppearance = { BorderColor = Color.FromArgb(203, 213, 225), BorderSize = 1 }
+                Dock = DockStyle.Fill,
+                Visible = false,
+                Padding = new Padding(12, 4, 12, 6),
+                BorderStyle = BorderStyle.FixedSingle
             };
-        }
 
-        private static Button CreateActionButton(string text, Point location, Size size, Color backColor, Color foreColor)
-        {
-            return new Button
+            // Üst El Yazısı "to-do" Başlığı
+            lblTodoKaligrafi = new Label
             {
-                Text = text,
-                Location = location,
-                Size = size,
+                Text = "to-do",
+                Dock = DockStyle.Top,
+                Height = 56,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe Script", 26F, FontStyle.Bold | FontStyle.Italic)
+            };
+
+            // Şekil ve Renk Seçim Çubuğu
+            FlowLayoutPanel flpSekilBar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 38,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                Padding = new Padding(4, 4, 4, 4)
+            };
+
+            Label lblSekil = new Label
+            {
+                Text = "Madde Şekli:",
+                AutoSize = true,
+                Margin = new Padding(0, 5, 4, 0),
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold)
+            };
+
+            cmbKutuSekli = new ComboBox
+            {
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Width = 155,
+                Font = new Font("Segoe UI", 9.5F)
+            };
+            cmbKutuSekli.Items.AddRange(new object[]
+            {
+                "Daire (○)",
+                "Kare (☐)",
+                "Kalp (♡)",
+                "Yıldız (☆)",
+                "Dikdörtgen (▭)"
+            });
+            cmbKutuSekli.SelectedIndex = 0;
+            _toolTip.SetToolTip(cmbKutuSekli, "Görev maddelerinin solundaki şekli seçin");
+
+            btnSekilRengi = new Button
+            {
+                Text = "🎨 Şekil Rengi",
+                Size = new Size(106, 28),
+                Margin = new Padding(8, 0, 8, 0),
                 FlatStyle = FlatStyle.Flat,
-                BackColor = backColor,
-                ForeColor = foreColor,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            _toolTip.SetToolTip(btnSekilRengi, "Madde işaretlerinin rengini değiştirin");
+
+            Label lblGorevIpucu = new Label
+            {
+                Text = "💡 Tamamlamak için satıra tıklayın",
+                AutoSize = true,
+                Margin = new Padding(6, 5, 0, 0),
+                Font = new Font("Segoe UI", 9F, FontStyle.Italic)
+            };
+
+            flpSekilBar.Controls.AddRange(new Control[] { lblSekil, cmbKutuSekli, btnSekilRengi, lblGorevIpucu });
+
+            // Yeni Görev Ekleme Satırı
+            Panel pnlGorevGiris = new Panel { Dock = DockStyle.Top, Height = 38, Padding = new Padding(4, 2, 4, 6) };
+            btnGorevSil = new Button
+            {
+                Text = "Sil",
+                Dock = DockStyle.Right,
+                Width = 62,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(225, 29, 72),
+                ForeColor = Color.White,
                 Font = new Font("Segoe UI", 9F, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 FlatAppearance = { BorderSize = 0 }
             };
+
+            btnGorevEkle = new Button
+            {
+                Text = "+ Ekle",
+                Dock = DockStyle.Right,
+                Width = 82,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(16, 148, 92),
+                ForeColor = Color.White,
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                FlatAppearance = { BorderSize = 0 }
+            };
+
+            txtYeniGorev = new TextBox
+            {
+                Dock = DockStyle.Fill,
+                Font = new Font("Segoe UI", 10F),
+                PlaceholderText = "Yeni yapılacak maddeyi yazın..."
+            };
+
+            pnlGorevGiris.Controls.Add(txtYeniGorev);
+            pnlGorevGiris.Controls.Add(btnGorevEkle);
+            pnlGorevGiris.Controls.Add(btnGorevSil);
+
+            // Çizgili Satırlı Özel Görev Listesi
+            lstGorevler = new ListBox
+            {
+                Dock = DockStyle.Fill,
+                BorderStyle = BorderStyle.None,
+                DrawMode = DrawMode.OwnerDrawFixed,
+                ItemHeight = 40
+            };
+            lstGorevler.DrawItem += LstGorevler_DrawItem;
+
+            pnlYapilacaklar.Controls.Add(lstGorevler);
+            pnlYapilacaklar.Controls.Add(pnlGorevGiris);
+            pnlYapilacaklar.Controls.Add(flpSekilBar);
+            pnlYapilacaklar.Controls.Add(lblTodoKaligrafi);
+
+            // Sağ panel yerleşim sırası (Fill en önce eklenir)
+            pnlSag.Controls.Add(rtbIcerik);
+            pnlSag.Controls.Add(pnlYapilacaklar);
+            pnlSag.Controls.Add(pnlSagUst);
+            pnlSag.Controls.Add(flpAltButonlar);
+
+            mainGrid.Controls.Add(pnlSol, 0, 0);
+            mainGrid.Controls.Add(pnlSag, 1, 0);
+
+            this.Controls.Add(mainGrid);
+            this.Controls.Add(pnlDurum);
         }
 
+        private Button CreateStyleButton(string text, FontStyle style, string tooltipText)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                Size = new Size(34, 30),
+                Margin = new Padding(0, 1, 4, 0),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 10F, style),
+                Cursor = Cursors.Hand
+            };
+            btn.FlatAppearance.BorderSize = 1;
+            _toolTip.SetToolTip(btn, tooltipText);
+            return btn;
+        }
+
+        private Button CreateFerahButton(string text, int width, Color backColor, Color foreColor, string tooltipText)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                Size = new Size(width, 38),
+                Margin = new Padding(0, 0, 8, 0),
+                FlatStyle = FlatStyle.Flat,
+                BackColor = backColor,
+                ForeColor = foreColor,
+                Font = new Font("Segoe UI", 9.5F, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                FlatAppearance = { BorderSize = 0 }
+            };
+            _toolTip.SetToolTip(btn, tooltipText);
+            return btn;
+        }
+
+        // ==================== TEMA VE ARKA PLAN YÖNETİMİ ====================
+        private void TemayiUygula(string temaAdi)
+        {
+            _isDarkTheme = temaAdi == "Gece Modu";
+
+            switch (temaAdi)
+            {
+                case "Pastel Lavanta":
+                    _thmFormBg = Color.FromArgb(237, 233, 254);
+                    _thmSolBg = Color.FromArgb(243, 240, 255);
+                    _thmSagBg = Color.FromArgb(255, 255, 255);
+                    _thmCardBg = Color.FromArgb(250, 248, 255);
+                    _thmCardSelected = Color.FromArgb(221, 214, 254);
+                    _thmTextPrimary = Color.FromArgb(46, 16, 101);
+                    _thmTextSecondary = Color.FromArgb(107, 114, 128);
+                    _thmAccent = Color.FromArgb(124, 58, 237);
+                    _thmBorder = Color.FromArgb(221, 214, 254);
+                    break;
+
+                case "Adaçayı Yeşili":
+                    _thmFormBg = Color.FromArgb(228, 242, 235);
+                    _thmSolBg = Color.FromArgb(238, 248, 243);
+                    _thmSagBg = Color.FromArgb(255, 255, 255);
+                    _thmCardBg = Color.FromArgb(248, 252, 250);
+                    _thmCardSelected = Color.FromArgb(209, 250, 229);
+                    _thmTextPrimary = Color.FromArgb(6, 78, 59);
+                    _thmTextSecondary = Color.FromArgb(75, 85, 99);
+                    _thmAccent = Color.FromArgb(5, 150, 105);
+                    _thmBorder = Color.FromArgb(167, 243, 208);
+                    break;
+
+                case "Gece Modu":
+                    _thmFormBg = Color.FromArgb(15, 23, 42);
+                    _thmSolBg = Color.FromArgb(30, 41, 59);
+                    _thmSagBg = Color.FromArgb(38, 49, 68);
+                    _thmCardBg = Color.FromArgb(51, 65, 85);
+                    _thmCardSelected = Color.FromArgb(71, 85, 105);
+                    _thmTextPrimary = Color.FromArgb(241, 245, 249);
+                    _thmTextSecondary = Color.FromArgb(148, 163, 184);
+                    _thmAccent = Color.FromArgb(56, 189, 248);
+                    _thmBorder = Color.FromArgb(71, 85, 105);
+                    break;
+
+                default: // Ferah Açık
+                    _thmFormBg = Color.FromArgb(232, 238, 246);
+                    _thmSolBg = Color.FromArgb(241, 246, 252);
+                    _thmSagBg = Color.FromArgb(255, 255, 255);
+                    _thmCardBg = Color.FromArgb(249, 251, 254);
+                    _thmCardSelected = Color.FromArgb(219, 234, 254);
+                    _thmTextPrimary = Color.FromArgb(30, 41, 59);
+                    _thmTextSecondary = Color.FromArgb(100, 116, 139);
+                    _thmAccent = Color.FromArgb(37, 99, 235);
+                    _thmBorder = Color.FromArgb(203, 213, 225);
+                    break;
+            }
+
+            ArkaPlanRenkleriniUygula(_thmSagBg);
+        }
+
+        private void ArkaPlanRenkleriniUygula(Color ozelSayfaRengi)
+        {
+            this.BackColor = _thmFormBg;
+            pnlSol.BackColor = _thmSolBg;
+            pnlSag.BackColor = ozelSayfaRengi;
+            pnlDurum.BackColor = _thmSolBg;
+            flpFormatBar.BackColor = _thmSolBg;
+            pnlYapilacaklar.BackColor = ozelSayfaRengi;
+
+            lblSolBaslik.ForeColor = _thmTextPrimary;
+            lblSagBaslik.ForeColor = _thmTextPrimary;
+            lblNotSayisi.ForeColor = _thmAccent;
+            lblDurum.ForeColor = _thmAccent;
+            lblTarihBilgisi.ForeColor = _thmTextSecondary;
+            lblTodoKaligrafi.ForeColor = _thmTextPrimary;
+            chkOtomatikKayit.ForeColor = _thmTextPrimary;
+
+            lstNotlar.BackColor = _thmSolBg;
+            lstGorevler.BackColor = ozelSayfaRengi;
+
+            Color inputBg = _isDarkTheme ? Color.FromArgb(30, 41, 59) : Color.White;
+            Color inputFg = _isDarkTheme ? Color.White : Color.FromArgb(30, 41, 59);
+
+            txtArama.BackColor = inputBg;
+            txtArama.ForeColor = inputFg;
+            txtBaslik.BackColor = inputBg;
+            txtBaslik.ForeColor = inputFg;
+            txtYeniGorev.BackColor = inputBg;
+            txtYeniGorev.ForeColor = inputFg;
+
+            btnArkaPlanRenk.BackColor = inputBg;
+            btnArkaPlanRenk.ForeColor = inputFg;
+            btnSekilRengi.BackColor = inputBg;
+            btnSekilRengi.ForeColor = inputFg;
+
+            if (_duzenlemeAcik)
+            {
+                rtbIcerik.BackColor = ozelSayfaRengi;
+                if (_isDarkTheme) rtbIcerik.ForeColor = Color.White;
+            }
+
+            TumEtiketleriRenklendir(this);
+            KategoriSayfaYapisiGuncelle();
+            BicimButonlariniGuncelle();
+            lstNotlar.Invalidate();
+            lstGorevler.Invalidate();
+        }
+
+        private void TumEtiketleriRenklendir(Control parent)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c is Label lbl && lbl != lblKategoriBanner && lbl != lblNotSayisi && lbl != lblDurum && lbl != lblTarihBilgisi)
+                {
+                    lbl.ForeColor = _thmTextPrimary;
+                }
+                if (c.HasChildren) TumEtiketleriRenklendir(c);
+            }
+        }
+
+        // ==================== KATEGORİYE ÖZEL SAYFA YAPISI ====================
+        private void KategoriSayfaYapisiGuncelle()
+        {
+            string kat = cmbKategoriSecim.SelectedItem?.ToString() ?? "Genel";
+            bool yapilacaklarMi = kat == "Yapılacaklar";
+
+            pnlYapilacaklar.Visible = yapilacaklarMi;
+            flpFormatBar.Visible = !yapilacaklarMi;
+            rtbIcerik.Visible = !yapilacaklarMi;
+
+            switch (kat)
+            {
+                case "Yapılacaklar":
+                    lblKategoriBanner.Text = "☑️ Yapılacaklar Sayfası — Görev ekleyin, madde şeklini ve rengini seçin";
+                    lblKategoriBanner.BackColor = Color.FromArgb(254, 243, 199);
+                    lblKategoriBanner.ForeColor = Color.FromArgb(146, 64, 14);
+                    break;
+                case "Ders Notları":
+                    lblKategoriBanner.Text = "🎓 Ders Notları — Önemli başlıkları renk ve boyut ile vurgulayın";
+                    lblKategoriBanner.BackColor = Color.FromArgb(219, 234, 254);
+                    lblKategoriBanner.ForeColor = Color.FromArgb(30, 64, 175);
+                    break;
+                case "Proje":
+                    lblKategoriBanner.Text = "🚀 Proje Notları — Mimari tasarım ve geliştirme adımları";
+                    lblKategoriBanner.BackColor = Color.FromArgb(237, 233, 254);
+                    lblKategoriBanner.ForeColor = Color.FromArgb(91, 33, 182);
+                    break;
+                case "Kişisel":
+                    lblKategoriBanner.Text = "🌿 Kişisel Notlar — Günlük düşünceler ve özel kayıtlar";
+                    lblKategoriBanner.BackColor = Color.FromArgb(209, 250, 229);
+                    lblKategoriBanner.ForeColor = Color.FromArgb(6, 95, 70);
+                    break;
+                default:
+                    lblKategoriBanner.Text = "📝 Genel Not Sayfası — Serbest metin ve zengin biçimlendirme";
+                    lblKategoriBanner.BackColor = _isDarkTheme ? Color.FromArgb(51, 65, 85) : Color.FromArgb(241, 245, 249);
+                    lblKategoriBanner.ForeColor = _thmTextPrimary;
+                    break;
+            }
+        }
+
+        // ==================== AKTİF STİL BUTONU VURGUSU ====================
+        private void BicimButonlariniGuncelle()
+        {
+            Font mevcut = rtbIcerik.SelectionFont ?? rtbIcerik.Font;
+
+            StilButonRengiAyarla(btnKalin, mevcut.Bold);
+            StilButonRengiAyarla(btnItalik, mevcut.Italic);
+            StilButonRengiAyarla(btnAltiCizili, mevcut.Underline);
+
+            string boyutStr = ((int)Math.Round(mevcut.Size)).ToString();
+            if (cmbFontBoyutu.Items.Contains(boyutStr))
+            {
+                cmbFontBoyutu.SelectedItem = boyutStr;
+            }
+
+            btnYaziRengi.BackColor = _isDarkTheme ? Color.FromArgb(51, 65, 85) : Color.White;
+            btnYaziRengi.ForeColor = _thmTextPrimary;
+        }
+
+        private void StilButonRengiAyarla(Button btn, bool aktifMi)
+        {
+            if (aktifMi)
+            {
+                btn.BackColor = _thmAccent;
+                btn.ForeColor = Color.White;
+                btn.FlatAppearance.BorderColor = _thmAccent;
+            }
+            else
+            {
+                btn.BackColor = _isDarkTheme ? Color.FromArgb(51, 65, 85) : Color.FromArgb(248, 250, 252);
+                btn.ForeColor = _thmTextSecondary;
+                btn.FlatAppearance.BorderColor = _thmBorder;
+            }
+        }
+
+        // ==================== DÜZENLEME MODU KİLİDİ ====================
+        private void DuzenlemeModuAyarla(bool acikMi)
+        {
+            _duzenlemeAcik = acikMi;
+
+            txtBaslik.ReadOnly = !acikMi;
+            cmbKategoriSecim.Enabled = acikMi;
+            rtbIcerik.ReadOnly = !acikMi;
+            flpFormatBar.Enabled = acikMi;
+            txtYeniGorev.Enabled = acikMi;
+            btnGorevEkle.Enabled = acikMi;
+            btnGorevSil.Enabled = acikMi;
+            cmbKutuSekli.Enabled = acikMi;
+            btnSekilRengi.Enabled = acikMi;
+
+            if (acikMi)
+            {
+                btnDuzenle.Text = "🔒 Kilitle";
+                btnDuzenle.BackColor = Color.FromArgb(245, 158, 11);
+                btnDuzenle.ForeColor = Color.Black;
+            }
+            else
+            {
+                btnDuzenle.Text = "✏️ Düzenle";
+                btnDuzenle.BackColor = Color.FromArgb(109, 40, 217);
+                btnDuzenle.ForeColor = Color.White;
+            }
+        }
+
+        // ==================== ÖZEL ÇİZİM: SOL NOT LİSTESİ ====================
         private void LstNotlar_DrawItem(object? sender, DrawItemEventArgs e)
         {
             if (e.Index < 0 || e.Index >= lstNotlar.Items.Count) return;
@@ -293,51 +855,130 @@ namespace YMH219_NotepadApp
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            Color bgColor = isSelected ? Color.FromArgb(238, 244, 255) : Color.White;
-
-            using (SolidBrush bgBrush = new SolidBrush(bgColor))
+            using (SolidBrush outerBrush = new SolidBrush(_thmSolBg))
             {
-                g.FillRectangle(bgBrush, e.Bounds);
+                g.FillRectangle(outerBrush, e.Bounds);
+            }
+
+            Rectangle cardRect = new Rectangle(e.Bounds.Left + 2, e.Bounds.Top + 3, e.Bounds.Width - 6, e.Bounds.Height - 6);
+            Color cardBg = isSelected ? _thmCardSelected : _thmCardBg;
+
+            using (GraphicsPath cardPath = CreateRoundedRect(cardRect, 10))
+            using (SolidBrush cardBrush = new SolidBrush(cardBg))
+            using (Pen borderPen = new Pen(isSelected ? _thmAccent : _thmBorder, isSelected ? 1.5f : 1f))
+            {
+                g.FillPath(cardBrush, cardPath);
+                g.DrawPath(borderPen, cardPath);
             }
 
             if (lstNotlar.Items[e.Index] is Not not)
             {
-                int left = e.Bounds.Left + 8;
-                int top = e.Bounds.Top + 6;
+                int left = cardRect.Left + 10;
+                int top = cardRect.Top + 7;
 
-                // Kategori Rozeti (Köşeleri yuvarlatılmış)
-                string katText = not.Kategori;
                 Font badgeFont = new Font("Segoe UI", 8F, FontStyle.Bold);
-                SizeF katSize = g.MeasureString(katText, badgeFont);
+                SizeF katSize = g.MeasureString(not.Kategori, badgeFont);
                 Rectangle badgeRect = new Rectangle(left, top, (int)katSize.Width + 14, 20);
 
-                using (GraphicsPath path = CreateRoundedRect(badgeRect, 6))
-                using (SolidBrush badgeBg = new SolidBrush(Color.FromArgb(219, 234, 254)))
-                using (SolidBrush badgeFg = new SolidBrush(Color.FromArgb(29, 78, 216)))
+                using (GraphicsPath badgePath = CreateRoundedRect(badgeRect, 6))
+                using (SolidBrush badgeBg = new SolidBrush(_thmAccent))
+                using (SolidBrush badgeFg = new SolidBrush(Color.White))
                 {
-                    g.FillPath(badgeBg, path);
-                    g.DrawString(katText, badgeFont, badgeFg, badgeRect.X + 7, badgeRect.Y + 2);
+                    g.FillPath(badgeBg, badgePath);
+                    g.DrawString(not.Kategori, badgeFont, badgeFg, badgeRect.X + 7, badgeRect.Y + 2);
                 }
 
-                // Tarih Bilgisi (Sağ Üst)
-                string tarihText = not.TarihRozeti;
                 Font dateFont = new Font("Segoe UI", 8F, FontStyle.Regular);
-                SizeF dateSize = g.MeasureString(tarihText, dateFont);
-                using (SolidBrush dateBrush = new SolidBrush(Color.FromArgb(100, 116, 139)))
+                SizeF dateSize = g.MeasureString(not.TarihRozeti, dateFont);
+                using (SolidBrush dateBrush = new SolidBrush(_thmTextSecondary))
                 {
-                    g.DrawString(tarihText, dateFont, dateBrush, e.Bounds.Right - dateSize.Width - 10, top + 2);
+                    g.DrawString(not.TarihRozeti, dateFont, dateBrush, cardRect.Right - dateSize.Width - 10, top + 2);
                 }
 
-                // Başlık (Alt Satır)
-                Rectangle titleRect = new Rectangle(left, top + 25, e.Bounds.Width - 18, 22);
-                Font titleFont = new Font("Segoe UI", 9.5F, FontStyle.Bold);
-                TextRenderer.DrawText(g, not.Baslik, titleFont, titleRect, Color.FromArgb(30, 41, 59),
+                Rectangle titleRect = new Rectangle(left, top + 24, cardRect.Width - 20, 22);
+                Font titleFont = new Font("Segoe UI", 9.75F, FontStyle.Bold);
+                TextRenderer.DrawText(g, not.Baslik, titleFont, titleRect, _thmTextPrimary,
+                    TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        // ==================== ÖZEL ÇİZİM: ÇİZGİLİ "to-do" GÖREV SATIRLARI ====================
+        private void LstGorevler_DrawItem(object? sender, DrawItemEventArgs e)
+        {
+            if (e.Index < 0 || e.Index >= lstGorevler.Items.Count) return;
+
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            bool isSelected = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+            using (SolidBrush bg = new SolidBrush(isSelected ? _thmCardSelected : lstGorevler.BackColor))
+            {
+                g.FillRectangle(bg, e.Bounds);
+            }
+
+            if (lstGorevler.Items[e.Index] is GorevMaddesi gorev)
+            {
+                string seciliSekil = cmbKutuSekli.SelectedItem?.ToString() ?? "Daire";
+                Rectangle iconBox = new Rectangle(e.Bounds.Left + 14, e.Bounds.Top + 9, 20, 20);
+
+                using (Pen shapePen = new Pen(_gorevSekilRengi, 2f))
+                using (SolidBrush fillBrush = new SolidBrush(_gorevSekilRengi))
+                {
+                    if (seciliSekil.StartsWith("Kare"))
+                    {
+                        if (gorev.Tamamlandi) g.FillRectangle(fillBrush, iconBox);
+                        else g.DrawRectangle(shapePen, iconBox);
+                    }
+                    else if (seciliSekil.StartsWith("Dikdörtgen"))
+                    {
+                        Rectangle rectBox = new Rectangle(iconBox.X - 2, iconBox.Y + 3, 26, 15);
+                        if (gorev.Tamamlandi) g.FillRectangle(fillBrush, rectBox);
+                        else g.DrawRectangle(shapePen, rectBox);
+                    }
+                    else if (seciliSekil.StartsWith("Kalp"))
+                    {
+                        string heart = gorev.Tamamlandi ? "♥" : "♡";
+                        using Font heartFont = new Font("Segoe UI Symbol", 15F, FontStyle.Bold);
+                        g.DrawString(heart, heartFont, fillBrush, iconBox.X - 3, iconBox.Y - 4);
+                    }
+                    else if (seciliSekil.StartsWith("Yıldız"))
+                    {
+                        string star = gorev.Tamamlandi ? "★" : "☆";
+                        using Font starFont = new Font("Segoe UI Symbol", 15F, FontStyle.Bold);
+                        g.DrawString(star, starFont, fillBrush, iconBox.X - 3, iconBox.Y - 4);
+                    }
+                    else // Daire (Görseldeki varsayılan)
+                    {
+                        if (gorev.Tamamlandi) g.FillEllipse(fillBrush, iconBox);
+                        else g.DrawEllipse(shapePen, iconBox);
+                    }
+
+                    // Daire, Kare ve Dikdörtgen tamamlandıysa içine beyaz tik çiz
+                    if (gorev.Tamamlandi && !seciliSekil.StartsWith("Kalp") && !seciliSekil.StartsWith("Yıldız"))
+                    {
+                        using Pen checkPen = new Pen(Color.White, 2f);
+                        g.DrawLines(checkPen, new[]
+                        {
+                            new Point(iconBox.X + 4, iconBox.Y + 10),
+                            new Point(iconBox.X + 8, iconBox.Y + 15),
+                            new Point(iconBox.X + 16, iconBox.Y + 5)
+                        });
+                    }
+                }
+
+                // Görev Metni
+                int textLeft = e.Bounds.Left + 46;
+                Rectangle textRect = new Rectangle(textLeft, e.Bounds.Top + 7, e.Bounds.Width - 62, 24);
+                Font taskFont = new Font("Segoe UI", 10.5F, gorev.Tamamlandi ? FontStyle.Strikeout : FontStyle.Regular);
+                Color taskColor = gorev.Tamamlandi ? _thmTextSecondary : _thmTextPrimary;
+
+                TextRenderer.DrawText(g, gorev.Metin, taskFont, textRect, taskColor,
                     TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-                // Alt Ayırıcı Çizgi
-                using (Pen linePen = new Pen(Color.FromArgb(226, 232, 240)))
+                // Görseldeki gibi satır altı çizgisi
+                using (Pen linePen = new Pen(_isDarkTheme ? Color.FromArgb(100, 116, 139) : Color.FromArgb(148, 163, 184), 1.2f))
                 {
-                    g.DrawLine(linePen, e.Bounds.Left + 6, e.Bounds.Bottom - 1, e.Bounds.Right - 6, e.Bounds.Bottom - 1);
+                    g.DrawLine(linePen, textLeft, e.Bounds.Bottom - 4, e.Bounds.Right - 18, e.Bounds.Bottom - 4);
                 }
             }
         }
@@ -354,23 +995,38 @@ namespace YMH219_NotepadApp
             return path;
         }
 
-        private void BaslangicVerileriniYukle()
-        {
-            var sonuc = _depo.Yukle();
-            ListeyiYenile();
-            DurumGuncelle(sonuc.Mesaj, sonuc.Basarili);
-
-            if (!sonuc.Basarili)
-            {
-                MessageBox.Show(sonuc.Mesaj, "Dosya Yükleme Uyarısı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-        }
-
+        // ==================== OLAY BAĞLANTILARI ====================
         private void BindEvents()
         {
-            // Arama ve Kategori Filtresi
+            cmbTema.SelectedIndexChanged += (s, e) =>
+            {
+                if (cmbTema.SelectedItem is string tema) TemayiUygula(tema);
+            };
+
+            btnArkaPlanRenk.Click += (s, e) =>
+            {
+                using ColorDialog cd = new ColorDialog { Color = pnlSag.BackColor };
+                if (cd.ShowDialog() == DialogResult.OK)
+                {
+                    ArkaPlanRenkleriniUygula(cd.Color);
+                    DurumGuncelle("Sayfa arka plan rengi güncellendi.", true);
+                }
+            };
+
             txtArama.TextChanged += (s, e) => ListeyiYenile();
             cmbKategoriFiltre.SelectedIndexChanged += (s, e) => ListeyiYenile();
+            cmbKategoriSecim.SelectedIndexChanged += (s, e) => KategoriSayfaYapisiGuncelle();
+            cmbKutuSekli.SelectedIndexChanged += (s, e) => lstGorevler.Invalidate();
+
+            btnSekilRengi.Click += (s, e) =>
+            {
+                using ColorDialog cd = new ColorDialog { Color = _gorevSekilRengi };
+                if (cd.ShowDialog() == DialogResult.OK)
+                {
+                    _gorevSekilRengi = cd.Color;
+                    lstGorevler.Invalidate();
+                }
+            };
 
             // Listeden Not Seçme
             lstNotlar.SelectedIndexChanged += (s, e) =>
@@ -393,92 +1049,163 @@ namespace YMH219_NotepadApp
                         rtbIcerik.Text = secili.Icerik;
                     }
 
+                    _aktifGorevler = secili.Gorevler
+                        .Select(g => new GorevMaddesi { Metin = g.Metin, Tamamlandi = g.Tamamlandi })
+                        .ToList();
+
+                    _gorevSekilRengi = Color.FromArgb(secili.GorevSekilRengiArgb);
+
+                    string sekilEslesme = cmbKutuSekli.Items.Cast<string>()
+                        .FirstOrDefault(x => x.StartsWith(secili.GorevKutuSekli)) ?? "Daire (○)";
+                    cmbKutuSekli.SelectedItem = sekilEslesme;
+                    GorevListesiniYenile();
+
                     lblTarihBilgisi.Text = $"Oluşturma: {secili.OlusturmaTarihi:dd.MM.yyyy HH:mm} | Son: {secili.DuzenlemeTarihi:dd.MM.yyyy HH:mm}";
-                    btnKaydetGuncelle.Text = "✔ Güncelle";
-                    btnSil.Enabled = true;
+
+                    DuzenlemeModuAyarla(false);
+                    BicimButonlariniGuncelle();
+                    DurumGuncelle($"'{secili.Baslik}' açıldı. Düzenlemek için 'Düzenle' butonuna basın.", true);
                 }
             };
 
-            // Biçimlendirme Butonları
+            // Biçimlendirme Olayları
+            rtbIcerik.SelectionChanged += (s, e) => BicimButonlariniGuncelle();
+
             btnKalin.Click += (s, e) => StilDegistir(FontStyle.Bold);
             btnItalik.Click += (s, e) => StilDegistir(FontStyle.Italic);
             btnAltiCizili.Click += (s, e) => StilDegistir(FontStyle.Underline);
 
-            // Yeni Not Formunu Temizle
+            cmbFontBoyutu.SelectedIndexChanged += (s, e) =>
+            {
+                if (float.TryParse(cmbFontBoyutu.SelectedItem?.ToString(), out float yeniBoyut))
+                {
+                    Font mevcut = rtbIcerik.SelectionFont ?? rtbIcerik.Font;
+                    rtbIcerik.SelectionFont = new Font(mevcut.FontFamily, yeniBoyut, mevcut.Style);
+                    rtbIcerik.Focus();
+                }
+            };
+
+            btnYaziRengi.Click += (s, e) =>
+            {
+                using ColorDialog cd = new ColorDialog { Color = rtbIcerik.SelectionColor };
+                if (cd.ShowDialog() == DialogResult.OK)
+                {
+                    rtbIcerik.SelectionColor = cd.Color;
+                    rtbIcerik.Focus();
+                }
+            };
+
+            // Yapılacaklar Görev Ekleme / Tamamlama / Silme
+            btnGorevEkle.Click += (s, e) =>
+            {
+                if (string.IsNullOrWhiteSpace(txtYeniGorev.Text)) return;
+                _aktifGorevler.Add(new GorevMaddesi { Metin = txtYeniGorev.Text.Trim(), Tamamlandi = false });
+                txtYeniGorev.Clear();
+                GorevListesiniYenile();
+            };
+
+            txtYeniGorev.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter)
+                {
+                    e.SuppressKeyPress = true;
+                    btnGorevEkle.PerformClick();
+                }
+            };
+
+            lstGorevler.Click += (s, e) =>
+            {
+                if (!_duzenlemeAcik) return;
+                if (lstGorevler.SelectedItem is GorevMaddesi gorev)
+                {
+                    gorev.Tamamlandi = !gorev.Tamamlandi;
+                    lstGorevler.Invalidate();
+                }
+            };
+
+            btnGorevSil.Click += (s, e) =>
+            {
+                if (lstGorevler.SelectedItem is GorevMaddesi gorev)
+                {
+                    _aktifGorevler.Remove(gorev);
+                    GorevListesiniYenile();
+                }
+            };
+
             btnYeniNot.Click += (s, e) => FormuSifirla();
 
-            // Not Ekle veya Güncelle
-            btnKaydetGuncelle.Click += (s, e) =>
+            btnKaydet.Click += (s, e) =>
             {
                 try
                 {
                     string baslik = txtBaslik.Text;
-                    string icerik = rtbIcerik.Text;
-                    string rtf = rtbIcerik.Rtf;
                     string kategori = cmbKategoriSecim.SelectedItem?.ToString() ?? "Genel";
+                    string kutuSekli = (cmbKutuSekli.SelectedItem?.ToString() ?? "Daire").Split(' ')[0];
+
+                    string icerik = kategori == "Yapılacaklar"
+                        ? string.Join(Environment.NewLine, _aktifGorevler.Select(g => $"{(g.Tamamlandi ? "[✔]" : "[ ]")} {g.Metin}"))
+                        : rtbIcerik.Text;
+
+                    string rtf = rtbIcerik.Rtf;
+                    var gorevKopyasi = _aktifGorevler
+                        .Select(g => new GorevMaddesi { Metin = g.Metin, Tamamlandi = g.Tamamlandi })
+                        .ToList();
 
                     if (_seciliNotId == null)
                     {
-                        var eklenen = _depo.Ekle(baslik, icerik, rtf, kategori);
+                        var eklenen = _depo.Ekle(baslik, icerik, rtf, kategori, gorevKopyasi, kutuSekli, _gorevSekilRengi.ToArgb());
                         _seciliNotId = eklenen.Id;
-                        btnKaydetGuncelle.Text = "✔ Güncelle";
-                        DurumGuncelle($"'{eklenen.Baslik}' başlıklı not eklendi.", true);
+                        DurumGuncelle($"'{eklenen.Baslik}' başarıyla kaydedildi.", true);
                     }
                     else
                     {
-                        _depo.Guncelle(_seciliNotId.Value, baslik, icerik, rtf, kategori);
-                        DurumGuncelle($"'{baslik.Trim()}' başlıklı not güncellendi.", true);
+                        _depo.Guncelle(_seciliNotId.Value, baslik, icerik, rtf, kategori, gorevKopyasi, kutuSekli, _gorevSekilRengi.ToArgb());
+                        DurumGuncelle($"'{baslik.Trim()}' güncellendi.", true);
                     }
 
                     ListeyiYenile();
+                    DuzenlemeModuAyarla(false);
 
-                    if (chkOtomatikKayit.Checked)
-                    {
-                        var kayitSonuc = _depo.Kaydet();
-                        DurumGuncelle(kayitSonuc.Mesaj, kayitSonuc.Basarili);
-                    }
+                    var kayitSonuc = _depo.Kaydet();
+                    DurumGuncelle(kayitSonuc.Mesaj, kayitSonuc.Basarili);
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show(ex.Message, "Doğrulama Uyarısı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show(ex.Message, "Kayıt Uyarısı", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             };
 
-            // Not Silme
+            btnDuzenle.Click += (s, e) =>
+            {
+                DuzenlemeModuAyarla(!_duzenlemeAcik);
+                DurumGuncelle(_duzenlemeAcik ? "Düzenleme modu açıldı." : "Not salt okunur olarak kilitlendi.", true);
+            };
+
             btnSil.Click += (s, e) =>
             {
                 if (_seciliNotId == null)
                 {
-                    MessageBox.Show("Silmek için önce listeden bir not seçin.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Silmek için önce sol listeden bir not seçin.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 
-                var onay = MessageBox.Show("Seçili notu kalıcı olarak silmek istiyor musunuz?", "Silme Onayı",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                var onay = MessageBox.Show("Seçili notu kalıcı olarak silmek istediğinize emin misiniz?",
+                    "Silme Onayı", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
                 if (onay == DialogResult.Yes && _depo.Sil(_seciliNotId.Value))
                 {
                     FormuSifirla();
                     ListeyiYenile();
-
-                    if (chkOtomatikKayit.Checked)
-                    {
-                        var kayitSonuc = _depo.Kaydet();
-                        DurumGuncelle($"Not silindi. {kayitSonuc.Mesaj}", kayitSonuc.Basarili);
-                    }
-                    else
-                    {
-                        DurumGuncelle("Not listeden silindi (JSON kaydı bekleniyor).", true);
-                    }
+                    var kayitSonuc = _depo.Kaydet();
+                    DurumGuncelle($"Not silindi. {kayitSonuc.Mesaj}", kayitSonuc.Basarili);
                 }
             };
 
-            // Düz Metin (.txt) Olarak Dışa Aktarma
             btnDisaAktarTxt.Click += (s, e) =>
             {
-                if (string.IsNullOrWhiteSpace(txtBaslik.Text) && string.IsNullOrWhiteSpace(rtbIcerik.Text))
+                if (string.IsNullOrWhiteSpace(txtBaslik.Text) && string.IsNullOrWhiteSpace(rtbIcerik.Text) && _aktifGorevler.Count == 0)
                 {
-                    MessageBox.Show("Dışa aktarılacak bir not içeriği bulunmuyor.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Dışa aktarılacak bir içerik bulunmuyor.", "Bilgi", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
 
@@ -487,6 +1214,7 @@ namespace YMH219_NotepadApp
                     Baslik = string.IsNullOrWhiteSpace(txtBaslik.Text) ? "Basliksiz_Not" : txtBaslik.Text.Trim(),
                     Icerik = rtbIcerik.Text,
                     Kategori = cmbKategoriSecim.SelectedItem?.ToString() ?? "Genel",
+                    Gorevler = _aktifGorevler,
                     OlusturmaTarihi = DateTime.Now,
                     DuzenlemeTarihi = DateTime.Now
                 };
@@ -502,7 +1230,7 @@ namespace YMH219_NotepadApp
                     try
                     {
                         _depo.DisaAktarTxt(geciciNot, sfd.FileName);
-                        DurumGuncelle($"Not .txt dosyası olarak dışa aktarıldı: {sfd.FileName}", true);
+                        DurumGuncelle("Not .txt dosyası olarak dışa aktarıldı.", true);
                         MessageBox.Show("Not başarıyla .txt dosyasına aktarıldı.", "Dışa Aktarıldı", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }
                     catch (Exception ex)
@@ -512,25 +1240,18 @@ namespace YMH219_NotepadApp
                 }
             };
 
-            // Manuel JSON Kaydetme
-            btnManuelJsonKaydet.Click += (s, e) =>
-            {
-                var sonuc = _depo.Kaydet();
-                DurumGuncelle(sonuc.Mesaj, sonuc.Basarili);
-                if (!sonuc.Basarili)
-                {
-                    MessageBox.Show(sonuc.Mesaj, "Kaydetme Hatası", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-            };
-
-            // Kapanırken Otomatik Kaydet
             this.FormClosing += (s, e) =>
             {
-                if (chkOtomatikKayit.Checked)
-                {
-                    _depo.Kaydet();
-                }
+                if (chkOtomatikKayit.Checked) _depo.Kaydet();
             };
+        }
+
+        private void BaslangicVerileriniYukle()
+        {
+            var sonuc = _depo.Yukle();
+            ListeyiYenile();
+            FormuSifirla();
+            DurumGuncelle(sonuc.Mesaj, sonuc.Basarili);
         }
 
         private void StilDegistir(FontStyle hedefStil)
@@ -541,6 +1262,7 @@ namespace YMH219_NotepadApp
                 : mevcutFont.Style | hedefStil;
 
             rtbIcerik.SelectionFont = new Font(mevcutFont, yeniStil);
+            BicimButonlariniGuncelle();
             rtbIcerik.Focus();
         }
 
@@ -559,23 +1281,35 @@ namespace YMH219_NotepadApp
             lblNotSayisi.Text = $"{filtrelenmis.Count} Not";
         }
 
+        private void GorevListesiniYenile()
+        {
+            lstGorevler.Items.Clear();
+            foreach (var g in _aktifGorevler)
+            {
+                lstGorevler.Items.Add(g);
+            }
+        }
+
         private void FormuSifirla()
         {
             _seciliNotId = null;
             lstNotlar.ClearSelected();
             txtBaslik.Clear();
             rtbIcerik.Clear();
+            _aktifGorevler.Clear();
+            GorevListesiniYenile();
             cmbKategoriSecim.SelectedIndex = 0;
-            lblTarihBilgisi.Text = "Yeni Not";
-            btnKaydetGuncelle.Text = "✔ Notu Ekle";
+            lblTarihBilgisi.Text = "Yeni Kayıt";
+            DuzenlemeModuAyarla(true);
+            BicimButonlariniGuncelle();
             txtBaslik.Focus();
-            DurumGuncelle("Yeni not girişi için hazır.", true);
+            DurumGuncelle("Yeni not oluşturmaya hazır.", true);
         }
 
         private void DurumGuncelle(string mesaj, bool basarili)
         {
             lblDurum.Text = $"● {mesaj}";
-            lblDurum.ForeColor = basarili ? Color.FromArgb(30, 64, 175) : Color.FromArgb(185, 28, 28);
+            lblDurum.ForeColor = basarili ? _thmAccent : Color.FromArgb(220, 38, 38);
         }
     }
 }
